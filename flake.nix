@@ -1,4 +1,5 @@
 {
+  description = "nixstix — build static sites with Markdown and Nix";
   # Pinned to a rev, not the `nixpkgs` registry alias: a registry alias resolves
   # through whatever channel the consumer's machine points at, so the same flake
   # input built a different tree per host.
@@ -37,30 +38,23 @@
           htmlexp = htmlExperiment;
         };
 
-        # `nix run .` serves the built site over loopback: the artifact Pages
-        # gets, not a second copy, and no dev server that renders differently.
-        apps = {
-          default = {
-            type = "app";
-            program = "${pkgs.writeShellScript "nixstix-serve" ''
-              set -eu
-              port="''${PORT:-8000}"
-              exec ${pkgs.python3}/bin/python3 -m http.server --bind 127.0.0.1 "$port" --directory ${defaultSite}
-            ''}";
-            meta.description = "Serve the built site on 127.0.0.1:8000 (PORT overrides)";
-          };
-        };
+        apps.default = site.serve { } defaultSite;
+        devShells.default = import ./shell.nix { inherit pkgs; };
 
         checks =
           {
             default-build = defaultSite;
+            htmlexp = htmlExperiment;
+            starter = ((import ./templates/default/flake.nix).outputs {
+              nixstix = self;
+            }).checks.${system}.links;
             multipage = pkgs.runCommand "nixstix-multipage-check" { } ''
               test -f ${defaultSite}/index.html
               test -f ${defaultSite}/experiments/htmlexpv1/index.html
               grep -q "<title>Nixstix</title>" ${defaultSite}/index.html
-              grep -q "README to site, without leaving Nix." ${defaultSite}/index.html
-              grep -q "HTML Experiment" ${defaultSite}/experiments/htmlexpv1/index.html
-              grep -q "Shared primitives" ${defaultSite}/experiments/htmlexpv1/index.html
+              grep -q 'href="/guide/"' ${defaultSite}/index.html
+              grep -q '<h1>The Nix DSL</h1>' ${defaultSite}/experiments/htmlexpv1/index.html
+              grep -q '<h1>nixstix</h1>' ${defaultSite}/reference/index.html
               touch $out
             '';
             readme = pkgs.runCommand "nixstix-readme-check" { } ''
@@ -71,11 +65,13 @@
               touch $out
             '';
             default-links = site.checkLinks { name = "nixstix"; } defaultSite;
+            readme-links = site.checkLinks { name = "readme"; } readmeSite;
+            htmlexp-links = site.checkLinks { name = "htmlexp"; } htmlExperiment;
             # The nav is derived from the pages: order, labels and the current
             # page's marker all come from the index, not from the page text.
             default-nav = pkgs.runCommand "nixstix-default-nav" { } ''
-              grep -Fq '<nav aria-label="Primary"><a href="/" aria-current="page">Home</a><a href="/overview/">Overview</a><a href="/experiments/htmlexpv1/">HTML Experiment</a><a href="/guide/content-directory/">Content Directory</a></nav>' ${defaultSite}/index.html
-              grep -Fq '<nav aria-label="Primary"><a href="/">Home</a><a href="/overview/" aria-current="page">Overview</a><a href="/experiments/htmlexpv1/">HTML Experiment</a><a href="/guide/content-directory/">Content Directory</a></nav>' ${defaultSite}/overview/index.html
+              grep -Fq '<nav aria-label="Primary"><a href="/" aria-current="page">Home</a><a href="/guide/">Guide</a><a href="/guide/content-directory/">Markdown</a><a href="/experiments/htmlexpv1/">Nix DSL</a><a href="/reference/">Reference</a><a href="/overview/">Publishing</a></nav>' ${defaultSite}/index.html
+              grep -Fq '<a href="/overview/" aria-current="page">Publishing</a>' ${defaultSite}/overview/index.html
               touch $out
             '';
             # The content step: path -> route, frontmatter -> page facts, and the
@@ -84,11 +80,10 @@
               test -f ${defaultSite}/overview/index.html
               test -f ${defaultSite}/guide/content-directory/index.html
               test -f ${defaultSite}/guide/index.html
-              grep -q '<title>Overview</title>' ${defaultSite}/overview/index.html
+              grep -q '<title>Publishing</title>' ${defaultSite}/overview/index.html
               grep -q '<title>Content directory</title>' ${defaultSite}/guide/content-directory/index.html
-              grep -q 'Thin by design' ${defaultSite}/overview/index.html
-              grep -q '<h1>Overview</h1>' ${defaultSite}/overview/index.html
-              if grep -q 'navOrder\|title: Overview' ${defaultSite}/overview/index.html; then
+              grep -q '<h1>Publishing</h1>' ${defaultSite}/overview/index.html
+              if grep -q 'navOrder\|title: Publishing' ${defaultSite}/overview/index.html; then
                 echo 'frontmatter leaked into the page' >&2
                 exit 1
               fi
@@ -110,6 +105,7 @@
               shopt -s globstar nullglob
               for f in ${defaultSite}/**/*.html; do
                 page="''${f#${defaultSite}/}"
+                test "$(grep -o '<h1>' "$f" | wc -l)" -eq 1
                 heading=$(sed -n 's:.*<h1>\([^<]*\)</h1>.*:\1:p' "$f")
                 grep -q '<title>' "$f" || {
                   echo "no title in $page" >&2
@@ -148,6 +144,8 @@
                 showInNav = false;
               };
               assert (content.splitFrontmatter "---\ntitle: X\n---\nbody").body == "body";
+              assert (content.splitFrontmatter "---\ntitle: 2026\n---\nbody").meta.title == "2026";
+              assert !(builtins.tryEval (content.splitFrontmatter "---\ntitle: X\ntitle: Y\n---\nbody").meta).success;
               assert (content.splitFrontmatter "no frontmatter").meta == { };
               assert (content.splitFrontmatter "---\ntitle: unterminated\n").meta == null;
               pkgs.runCommand "nixstix-content-pure" { } ''
@@ -155,11 +153,22 @@
               '';
             # Attribute and text escaping, on the pure renderer.
             render-escape =
+              assert lib.render.renderNode (dsl.el "br" {} []) == "<br>";
+              assert pkgs.lib.hasInfix ''href="/style.css"'' (lib.render.renderPage (dsl.page {
+                title = "Style";
+                head = [ (dsl.stylesheet "/style.css") ];
+                body = [];
+              }));
               assert lib.render.escapeHtml "<a href=\"x\">&'" == "&lt;a href=&quot;x&quot;&gt;&amp;&#39;";
               assert lib.render.renderAttrs { disabled = true; hidden = false; title = "a&b"; } == " disabled title=\"a&amp;b\"";
               pkgs.runCommand "nixstix-render-escape" { } ''
                 echo "escaping and attribute rendering hold" > $out
               '';
-          };
-      });
+          } // import ./tests/publishing.nix { inherit pkgs lib; };
+      }) // {
+        templates.default = {
+          path = ./templates/default;
+          description = "Two Markdown pages, a stylesheet, local preview and link checks";
+        };
+      };
 }

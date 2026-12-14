@@ -1,254 +1,184 @@
 # nixstix
 
-![nixstix: markdown pages compiled into one finished web page](https://res.cloudinary.com/de1eajx01/image/upload/f_auto,q_auto,w_1200/assets/repos/nixstix)
+`nixstix` is a small static site generator written in Nix. Write Markdown
+pages, compose HTML in Nix, or use both in the same site. The build produces
+a directory of HTML and assets ready to copy to a static host.
 
-`nixstix` is a small static site generator written in Nix.
+## Start a site
 
-It is intentionally narrow:
+Install [Nix](https://nixos.org/download/) with `nix-command` and `flakes`
+enabled. Create a project with two pages and a stylesheet.
 
-- author a page as a small Nix AST
-- render that AST into HTML
-- build a static site directory in `$out`
-
-The project is not trying to become a blog engine, CMS, plugin platform, or JavaScript framework. It is a thin Nix-first tool for producing plain static HTML.
-
-## Architecture
-
-The stable shape is:
-
-- `lib/dsl.nix` — page and node constructors
-- `lib/render.nix` — pure HTML rendering
-- `lib/site.nix` — static file output builder
-- `lib/markdown.nix` — markdown adapter (source in, build-time html out)
-- `lib/content.nix` — the content step: a directory of markdown files becomes pages
-- `lib/data.nix` — JSON/TOML helpers
-- `src/pages/` — authored page definitions
-- `src/content/` — pages written as markdown; the path is the route
-- `assets/` — copied static assets
-
-The core model stays explicit:
-
-1. Nix AST
-2. Renderer
-3. Static files in `$out`
-
-## Stable Authoring Surface
-
-This pass treats the following DSL functions as the baseline author-facing API:
-
-- `text`
-- `raw`
-- `el`
-- `attrs`
-- `fragment`
-- `page`
-- `stylesheet`
-- `script`
-- `markdown`
-- `nav`
-
-Example:
-
-```nix
-{ dsl, markdown }:
-
-dsl.page {
-  title = "Docs";
-  route = "docs/index.html";
-  head = [ (dsl.stylesheet "/assets/site.css") ];
-  body = [
-    (dsl.el "main" { class = "page-shell"; } [
-      (dsl.el "h1" {} [ (dsl.text "Docs") ])
-      (dsl.markdown (markdown.fromFile ../README.md))
-    ])
-  ];
-}
+```sh
+nix flake new -t github:shaoyanji/nixstix my-site
+cd my-site
+nix run
 ```
 
-## Use It From Another Flake
+Open the printed address. The preview serves the built site on loopback.
+Stop it with Ctrl+C and restart after edits. Use `PORT=9000 nix run` to
+change the port.
 
-The library half is a flake output, so a project consumes the same code this
-repo builds its own site with:
+1. Set `site.title` in `flake.nix`.
+2. Edit `content/index.md` and `assets/site.css`. Add a new Markdown file
+   for each page.
+3. If you use Git, stage new files so Nix can see them. Commit `flake.lock`
+   to reproduce the build on another machine.
+4. Run `nix flake check` and `nix build`. Publish the contents of `result/`
+   to a host that serves directory indexes.
 
-```nix
-{
-  inputs.nixstix.url = "github:shaoyanji/Nixstix";
-  outputs = { self, nixpkgs, nixstix }: let
-    system = "x86_64-linux";
-    pkgs = import nixpkgs { inherit system; };
-    lib = nixstix.lib.${system};
-  in {
-    packages.${system}.site =
-      lib.site.buildSite {
-        name = "my-site";
-        pages = [ (import ./site/pages/index.nix { inherit lib; }) ];
-        assets = [ ./site/assets ];
-      };
-  };
-}
-```
+## Content and routing
 
-`nix build .#site` writes one store path; serving it is the deploy step, and a
-content edit rebuilds only the pages whose markdown changed. Markdown is a build
-input of the site, never an eval-time build, so `nix eval` on any page is
-sub-second and starts nothing.
+| Source | URL |
+| --- | --- |
+| `content/index.md` | `/` |
+| `content/guide/index.md` | `/guide/` |
+| `content/guide/install.md` | `/guide/install/` |
 
-Most sites need no page modules at all — `lib.content` turns a directory of
-markdown into pages, and `pages` takes those alongside any authored ones:
+Names starting with `_` or `.` are skipped, including entire directories.
+A partial such as `_intro.md` can be included with `markdown.fromFile`.
 
-```nix
-pages = lib.content.pages {
-  dir = ./content;                 # content/overview.md -> /overview/
-  site = { title = "my site"; };   # the default layout's brand
-};
-```
+A leading frontmatter block is optional. It accepts one scalar per line,
+simple single or double quotes, blank lines and full-line comments.
 
-## Navigation Is Derived
-
-A page writes `(dsl.nav { })` where the nav belongs; the builder fills it from
-the pages themselves. Each page declares only its own place in that index:
-
-```nix
-page {
-  title = "Docs";
-  route = "docs/index.html";
-  navLabel = "Docs";   # defaults to `title`
-  navOrder = 10;       # ascending; ties keep input order
-  showInNav = true;    # false keeps the page out of the nav, not out of the site
-  ...
-}
-```
-
-Adding a page puts it in every nav, in order; the current page is marked with
-`aria-current="page"`. A hand-typed `<nav>` is the thing this replaces, and
-`checks.default-nav` pins the rendered result so it cannot come back.
-
-## Content Directory
-
-A markdown file under `src/content/` is a page, and its path is its route:
-
-| file                                     | route                       |
-| :--------------------------------------- | :-------------------------- |
-| `src/content/overview.md`                | `/overview/`                |
-| `src/content/guide/content-directory.md` | `/guide/content-directory/` |
-| `src/content/guide/index.md`             | `/guide/`                   |
-
-The page facts come from a frontmatter block, which is stripped before the
-markdown is rendered:
-
-```yaml
+```markdown
 ---
-title: Content directory
-description: One markdown file per route.
-navLabel: Content Directory
-navOrder: 40
+title: Install
+description: Get a local build running.
+navLabel: Installation
+navOrder: 20
 showInNav: true
 ---
+
+Run `nix build` to build the site.
 ```
 
-`title` falls back to the body's first heading and then to the de-slugged file
-name, so a file with no frontmatter still has a page title. `route` overrides the
-path-derived route when a page needs to live elsewhere. An unclosed `---` block
-fails the build rather than publishing its keys as prose.
+- `title` defaults to the first Markdown hash heading, then the file name
+  with hyphens and underscores turned into spaces. The default layout
+  supplies an H1 unless the body starts with one.
+- `description` adds a description meta tag.
+- `navLabel` defaults to the title. `navOrder` is an integer, default 100.
+  Ties preserve page order. `showInNav: false` hides the entry while
+  keeping the page public.
+- `route` overrides the URL. Both `guide` and `/guide/` write
+  `guide/index.html`. Explicit filenames such as `404.html` work too.
+  Duplicate outputs fail the build.
 
-A name starting with `_` is a partial, not a page: `content/_index.md` is content
-some page pulls in by path, and the content step reads the directory without
-routing it. A name starting with `.` is skipped the same way.
+## Use the library
 
-A page module is still allowed, and `layout` decides how a markdown body sits in
-a document — it receives `{ page, content, site }` and the default one is a page
-shell with the site title, the derived nav and the page heading. The route and
-frontmatter rules are pinned by `checks.content-pure`; the rendered result by
-`checks.content-routes`.
+Add `inputs.nixstix.url = "github:shaoyanji/nixstix";` to an existing flake
+and accept `nixstix` in its outputs. The following example combines Markdown
+and a hand-written Nix page. It assumes a content directory and assets like
+the starter’s.
 
-## What Ships Today
-
-- a default site build that preserves the README-to-site flow
-- a nav index derived from the pages (`dsl.nav`, `navLabel`, `navOrder`, `showInNav`)
-- a content directory: `src/content/<route>.md` renders to its route with no page module
-- a nested example page migrated from the old HTML experiment
-- a static asset copy step for CSS and similar files
-- `nix run` serves the built site from the store on loopback (`PORT` overrides 8000)
-- cheap deterministic flake checks for output presence, content markers, internal link resolution and renderer escaping
-- `lib.<system>.{site,dsl,render,markdown,content,data}` for other flakes
-
-## Commands
-
-Build the default site:
-
-```sh
-nix build .#default
+```nix
+outputs = { nixstix, ... }:
+  let
+    system = "x86_64-linux";
+    inherit (nixstix.lib.${system}) content dsl site;
+    head = [ (dsl.stylesheet "/assets/site.css") ];
+    basePath = "";
+    pages = content.pages {
+      dir = ./content;
+      site.title = "Field notes";
+      inherit head;
+    };
+    resources = dsl.page {
+      title = "Resources";
+      route = "/resources/";
+      inherit head;
+      body = [
+        (dsl.nav { })
+        (dsl.el "main" { } [
+          (dsl.el "h1" { } "Resources")
+          (dsl.el "a" { href = "https://nixos.org/"; } "Visit Nix")
+        ])
+      ];
+    };
+    output = site.buildSite {
+      inherit basePath;
+      name = "field-notes";
+      pages = pages ++ [ resources ];
+      assets = [ ./assets ];
+    };
+  in {
+    packages.${system}.default = output;
+    apps.${system}.default = site.serve { inherit basePath; } output;
+    checks.${system}.links = site.checkLinks { inherit basePath; } output;
+  };
 ```
 
-Build the README-focused site:
+### Layouts and nodes
 
-```sh
-nix build .#readme
+`content.pages` accepts a `layout` function. It receives the page metadata,
+the Markdown node and your `site` settings. Return the page body as a node
+or a list of nodes.
+
+```nix
+layout = { page, content, site }: [
+  (dsl.el "header" { } [ site.title (dsl.nav { }) ])
+  (dsl.el "main" { } [
+    (dsl.el "h1" { } page.title)
+    content
+  ])
+];
 ```
 
-Build the HTML experiment:
+- `dsl.page` takes `title`, `body` and optional routing and navigation
+  settings. Use `head` and `meta` for head nodes, `attrs` for HTML
+  attributes and `lang` for the document language.
+- `dsl.el name attrs children` escapes strings and attribute values.
+  `true` emits a bare attribute. `false` and `null` omit it. Void elements
+  like `img` take an empty child list.
+- `dsl.text`, `dsl.attrs` and `dsl.fragment` construct text, attribute sets
+  and node groups. `dsl.raw` inserts trusted HTML verbatim.
+- `dsl.nav { }` derives the menu from the site and marks the current page
+  with `aria-current="page"`. `dsl.stylesheet` and `dsl.script` accept URLs.
+- `dsl.markdown (markdown.fromFile ./intro.md)` embeds Markdown.
+  `markdown.fromText` accepts a string. The builder runs cmark-gfm with table
+  support and assembles its output with the Nix-rendered HTML at build time.
+- `render.renderNode` and `render.renderPage` render static nodes and pages
+  to strings. Use `site.buildSite` for navigation and Markdown.
+- `data.fromJSONFile` and `data.fromTOMLFile` read structured data.
+  `site.routes pages` lists output paths and `site.nav pages` returns menu entries.
 
-```sh
-nix build .#htmlexp
-```
+## Publishing options
 
-Serve the built site (the store artifact, not a dev copy):
+Set these in `site.buildSite`.
 
-```sh
-nix run .                 # http://127.0.0.1:8000
-PORT=9000 nix run .       # another port
-```
+- `assets` accepts paths or mappings such as
+  `{ source = ./logo.png; target = "images/logo.png"; }`. A path uses its
+  basename. For a directory, `target = "."` copies its contents into the root.
+- `basePath = "/manual";` publishes under a subdirectory. Pass the same value
+  to `site.checkLinks` and `site.serve`. Write root-relative URLs without the
+  prefix. The builder adds it to navigation, stylesheets, scripts, Markdown
+  links and images, and DSL `href`, `src`, `action` and `poster` attributes.
+  Write paths in raw HTML and CSS yourself.
+- `siteUrl = "https://example.org";` sets the origin. The builder combines
+  it with the base path to create canonical URLs, a sitemap and a robots
+  file. A subdirectory deployment needs the sitemap advertised at the
+  domain root.
 
-Run validation:
+`site.checkLinks` checks local HTML link and asset targets, resolves relative
+paths and directory indexes, and reports links outside the base path.
+It skips external URLs and checks the target file for URLs with a query or
+fragment. It does not validate individual fragment IDs.
 
-```sh
-nix flake check
-```
+## Work on nixstix
 
-Open a development shell:
+From a checkout of [the repository](https://github.com/shaoyanji/nixstix),
+use the pinned development shell and build the examples.
 
 ```sh
 nix develop
+nix build .#default
+nix build .#readme
+nix build .#htmlexp
+nix flake check --print-build-logs
+nix run .
 ```
 
-## Validation Expectations
-
-Now that Nix is part of the working environment, changes should be validated with real Nix commands instead of static inspection alone.
-
-At minimum:
-
-- `nix build .#default`
-- `nix build .#readme`
-- `nix build .#htmlexp`
-- `nix flake check`
-
-The checks are deliberately lightweight. They verify that:
-
-- the default site emits `index.html`
-- the nested experiment page exists
-- rendered HTML contains expected title/body markers
-- every root-relative `href` in the built site names a file that exists (`lib.site.checkLinks`)
-- every page renders in a text browser at 40 and 120 columns, with its heading and
-  a viewport tag (a text render, not a pixel-layout measurement)
-- content files land on their routes, frontmatter never reaches the output, and a
-  `_` partial is never routed
-- route derivation and frontmatter parsing hold as pure functions
-- escaping and attribute rendering hold on the pure renderer
-
-## Non-goals
-
-`nixstix` is explicitly not doing the following in this product boundary:
-
-- blog engine behavior
-- plugin systems
-- JavaScript framework integration
-- dynamic server behavior
-- content management features
-
-## Notes
-
-- `nixpkgs` is pinned to a rev in `flake.nix`. A registry alias (`nixpkgs`) resolves
-  through each machine's own channel, so the same input built a different tree per
-  host and a consumer could not reproduce a site.
-- The old prototype files were moved out of the core product path into `src/legacy/`.
-- The implementation favors small pure functions and deterministic build outputs over abstraction breadth.
+The default site includes this reference, a Markdown guide and a Nix page.
+The other packages build the README and Nix example independently. CI checks
+the starter, links, navigation, routing, escaping and text rendering at 40
+and 120 columns.

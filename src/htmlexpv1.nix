@@ -5,11 +5,12 @@ let
 
   page = import ./pages/htmlexpv1-page.nix {
     inherit dsl;
+    standalone = true;
     stylesheetHref = "/assets/site.css";
   };
 in
 site.buildSite {
   name = "nixstix-htmlexp";
   pages = [ page ];
-  assets = [ ../assets ];
+  assets = [ { source = ../assets/site.css; target = "assets/site.css"; } ];
 }

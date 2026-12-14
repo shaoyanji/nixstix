@@ -1,25 +1,24 @@
 ---
 title: Content directory
 description: One markdown file per route, and no page module to go with it.
-navLabel: Content Directory
-navOrder: 40
+navLabel: Markdown
+navOrder: 30
 ---
 
-This page is `src/content/guide/content-directory.md`. No Nix file names it: the
-content step read the directory and placed it at `/guide/content-directory/`, and
-the nav entry you clicked came from the frontmatter above.
+Each Markdown file under your content directory becomes a page. The starter
+uses `content/` and this documentation site uses `src/content/`. This page
+gets the label “Markdown” in the navigation from its frontmatter.
 
 ## Path to route
 
-| file                                 | route                      |
-| :----------------------------------- | :------------------------- |
-| `src/content/overview.md`            | `/overview/`               |
+| file                                    | route                       |
+| :-------------------------------------- | :-------------------------- |
+| `src/content/overview.md`               | `/overview/`                |
 | `src/content/guide/content-directory.md` | `/guide/content-directory/` |
-| `src/content/guide/index.md`         | `/guide/`                  |
+| `src/content/guide/index.md`            | `/guide/`                   |
 
 A nested directory nests the route; a file called `index.md` is the directory's
-own page. `.md` is the only extension read, and a name starting with `.` is
-skipped.
+own page. Files and directories starting with `.` or `_` are skipped.
 
 ## Frontmatter is the page declaration
 
@@ -27,8 +26,8 @@ skipped.
 ---
 title: Content directory
 description: One markdown file per route.
-navOrder: 40
-navLabel: Content Directory
+navOrder: 30
+navLabel: Markdown
 showInNav: true
 ---
 ```
@@ -53,7 +52,6 @@ content = nixstix.lib.${system}.content;
 pages = content.pages {
   dir = ./content;
   site = { title = "my site"; };
-  layout = ...;   # optional; receives { page, content, site }
 };
 ```
 
