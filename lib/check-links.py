@@ -10,9 +10,14 @@ class Links(HTMLParser):
     def __init__(self):
         super().__init__()
         self.urls = []
+        self.base_href = None
 
     def handle_starttag(self, tag, attrs):
         for name, value in attrs:
+            if tag == "base" and name == "href":
+                if self.base_href is None:
+                    self.base_href = value or ""
+                continue
             if name in ("href", "src", "poster", "action") and value:
                 self.urls.append(value)
 
@@ -25,8 +30,9 @@ def check(root, base):
         parser = Links()
         parser.feed(page.read_text(encoding="utf-8"))
         parser.close()
+        document_base = urljoin(location, parser.base_href or "")
         for url in parser.urls:
-            link = urlsplit(urljoin(location, url))
+            link = urlsplit(urljoin(document_base, url))
             if link.scheme or link.netloc:
                 continue
             path = unquote(link.path)

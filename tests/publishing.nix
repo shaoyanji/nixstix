@@ -38,6 +38,19 @@ in
 {
   publishing-links = site.checkLinks { inherit basePath; name = "publishing"; } published;
 
+  document-base = pkgs.runCommand "nixstix-document-base" { } ''
+    mkdir -p site/guide site/assets
+    touch site/assets/image.png
+    echo '<base href="../assets/"><base href="/ignored/"><img src="image.png">' > site/guide/index.html
+    ${pkgs.python3}/bin/python3 ${../lib/check-links.py} site /manual
+    mv site/{assets,guide}/image.png
+    if ${pkgs.python3}/bin/python3 ${../lib/check-links.py} site /manual 2> errors; then
+      exit 1
+    fi
+    grep -Fq 'broken link: guide/index.html -> image.png' errors
+    touch "$out"
+  '';
+
   publishing = pkgs.runCommand "nixstix-publishing" { } ''
     cd ${published}
     grep -Fq 'href="/docs/manual/site.css"' index.html
