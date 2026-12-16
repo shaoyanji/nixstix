@@ -1,49 +1,56 @@
-{ dsl, stylesheetHref ? "/assets/site.css" }:
+{ dsl, stylesheetHref ? "/assets/site.css", standalone ? false }:
 let
-  inherit (dsl) el page raw script stylesheet text;
+  inherit (dsl) el page stylesheet;
+  route = "experiments/htmlexpv1/index.html";
+  layout = import ../layout.nix {
+    inherit dsl;
+    home = if standalone then "/${route}" else "/";
+  };
+  link = el "a" { href = "https://nixos.org/"; } "Visit Nix";
 in
 page {
-  title = "HTML Experiment";
-  navLabel = "HTML Experiment";
-  navOrder = 30;
-  route = "experiments/htmlexpv1/index.html";
-  description = "A migrated nixstix HTML DSL experiment built on the shared renderer.";
-  head = [
-    (stylesheet stylesheetHref)
-  ];
-  body = [
-    (el "div" { class = "page-shell"; } [
-      (el "header" { class = "site-header"; } [
-        (el "div" {} [
-          (el "div" { class = "site-title"; } [ (text "HTML Experiment") ])
-          (el "p" { class = "lede"; } [ (text "The old prototype helpers now author against the shared DSL and renderer.") ])
-        ])
-        (dsl.nav { })
-      ])
-      (el "main" { class = "demo-stack"; } [
-        (el "section" { class = "card"; } [
-          (el "h1" {} [ (text "Shared primitives") ])
-          (el "p" {} [
-            (text "This page is authored with ")
-            (el "code" {} [ (text "dsl.el") ])
-            (text ", ")
-            (el "code" {} [ (text "dsl.fragment") ])
-            (text ", and ")
-            (el "code" {} [ (text "dsl.page") ])
-            (text " rather than embedding HTML in one derivation.")
-          ])
-          (el "div" { class = "chip-row"; } [
-            (el "span" { class = "chip"; } [ (text "small AST") ])
-            (el "span" { class = "chip"; } [ (text "pure render step") ])
-            (el "span" { class = "chip"; } [ (text "multipage routes") ])
-          ])
-        ])
-        (el "section" { class = "card"; } [
-          (el "h2" {} [ (text "Raw HTML still exists when needed") ])
-          (raw "<details><summary>raw node</summary><p>Use <code>dsl.raw</code> for trusted snippets you do not want escaped.</p></details>")
-        ])
+  title = "The Nix DSL";
+  navLabel = "Nix DSL";
+  navOrder = 40;
+  inherit route;
+  description = "Write a page in Nix and see how elements, text and attributes become HTML.";
+  head = [ (stylesheet stylesheetHref) ];
+  body = layout.shell (el "article" { class = "content"; } [
+    (el "h1" { } "The Nix DSL")
+    (el "p" { } [
+      "Use a Nix module when you want to generate elements from data or share part of a layout. "
+      "This page uses the same constructors as the example below."
+    ])
+    (el "h2" { } "Build a link")
+    (el "pre" { } (el "code" { } ''
+      dsl.el "a" { href = "https://nixos.org/"; } "Visit Nix"
+    ''))
+    (el "p" { } [ "Rendered output · " link ])
+    (el "h2" { } "Compose a page")
+    (el "pre" { } (el "code" { } ''
+      { dsl }:
+      dsl.page {
+        title = "Resources";
+        route = "/resources/";
+        body = [
+          (dsl.nav { })
+          (dsl.el "h1" { } "Resources")
+          (dsl.el "a" { href = "https://nixos.org/"; } "Visit Nix")
+        ];
+      }
+    ''))
+    (el "p" { } [
+      "Save this as " (el "code" { } "resources.nix") " beside your flake. Append "
+      (el "code" { } "++ [ (import ./resources.nix { inherit (lib) dsl; }) ]")
+      " to the list returned by " (el "code" { } "lib.content.pages") "."
+    ])
+    (el "h2" { } "Text and attributes")
+    (el "p" { } "Strings are escaped, so a literal <strong> stays visible. Set an attribute to true to include it by name, or false or null to omit it.")
+    (el "details" { } [
+      (el "summary" { } "When should I use raw HTML?")
+      (el "p" { } [
+        "Use " (el "code" { } "dsl.raw") " only for trusted snippets. It inserts your string verbatim."
       ])
     ])
-    (script "https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js")
-  ];
+  ]);
 }

@@ -1,0 +1,52 @@
+:root {
+  color-scheme: light dark;
+  font: 112%/1.65 system-ui, sans-serif;
+}
+
+body {
+  max-width: 42rem;
+  margin: auto;
+  padding: 2rem 1.25rem;
+  overflow-wrap: anywhere;
+}
+
+a {
+  color: light-dark(#006553, #81ddc1);
+  text-underline-offset: 0.2em;
+}
+
+.site-header, nav {
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.site-header {
+  justify-content: space-between;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid;
+  margin-bottom: 3rem;
+}
+
+.site-title, [aria-current] {
+  font-weight: bold;
+}
+
+h1, h2, h3 {
+  line-height: 1.15;
+  font-family: Georgia, serif;
+}
+
+code {
+  background: light-dark(#e7f4ef, #273934);
+  padding: 0.1em 0.25em;
+}
+
+img {
+  max-width: 100%;
+}
+
+table, pre {
+  display: block;
+  overflow: auto;
+}

@@ -16,79 +16,72 @@ let
         attrs
     );
 
-  renderStringNode = node:
-    if node.type == "text" then escapeHtml node.value
-    else if node.type == "raw" then node.value
-    else if node.type == "fragment" then lib.concatMapStrings renderStringNode node.children
-    else if node.type == "element" then
-      "<${node.name}${renderAttrs node.attrs}>${lib.concatMapStrings renderStringNode node.children}</${node.name}>"
-    else if node.type == "stylesheet" then
-      "<link rel=\"stylesheet\" href=\"${escapeHtml node.href}\"${renderAttrs node.attrs}>"
-    else if node.type == "script" then
-      "<script src=\"${escapeHtml node.src}\"${renderAttrs node.attrs}></script>"
-    else if node.type == "markdown" then
-      throw "nixstix.render: a markdown node is rendered as its own build step and cannot be inlined into a string"
-    else if node.type == "nav" then
-      throw "nixstix.render: a nav node belongs in a page body, where the builder supplies its entries"
-    else throw "nixstix.render encountered an unsupported node type";
+  voidElements = [
+    "area" "base" "br" "col" "embed" "hr" "img" "input" "link" "meta"
+    "param" "source" "track" "wbr"
+  ];
+
+  stringContext = {
+    basePath = "";
+    nav = null;
+    markdownHtml = _: throw "nixstix.render: markdown requires site.buildSite";
+  };
+
+  asString = segments:
+    lib.concatMapStrings
+      (segment: segment.str or (throw "nixstix.render: markdown requires a build step"))
+      segments;
 in
 rec {
   inherit escapeHtml renderAttrs;
 
-  # A site published under a subpath (`/hub/` on GitHub project pages) has to
-  # prefix its own asset and nav links, or they leave the subpath.
   prefix = ctx: path:
-    if ctx.basePath != "" && lib.hasPrefix "/" path then ctx.basePath + path else path;
+    if lib.hasPrefix "/" path && !(lib.hasPrefix "//" path)
+    then (ctx.basePath or "") + path
+    else path;
 
-  # A nav slot renders from the site's own pages; only the current page is
-  # marked, which is the part a hand-typed list always gets wrong.
   navSegments = ctx: node:
     let
       nav = ctx.nav;
+      link = entry:
+        "<a href=\"${escapeHtml (prefix ctx entry.href)}\""
+        + lib.optionalString (entry.href == nav.currentHref) " aria-current=\"page\""
+        + ">${escapeHtml entry.label}</a>";
     in
     if nav == null then []
-    else
-      [ { str = "<nav aria-label=\"${escapeHtml (node.label or "Primary")}\">"; } ]
-      ++ lib.concatMap
-      (entry:
-        [
-          {
-            str = "<a href=\"${escapeHtml (prefix ctx entry.href)}\""
-              + lib.optionalString (entry.href == nav.currentHref) " aria-current=\"page\""
-              + ">";
-          }
-          { str = escapeHtml entry.label; }
-          { str = "</a>"; }
-        ])
-      nav.entries
-      ++ [ { str = "</nav>"; } ];
+    else [{
+      str = "<nav aria-label=\"${escapeHtml (node.label or "Primary")}\">"
+        + lib.concatMapStrings link nav.entries + "</nav>";
+    }];
 
-  # Strings stay strings; markdown becomes a FILE segment, so the page is
-  # assembled at build time and no eval has to read a derivation.
+  # Keep markdown as file segments until the builder assembles the page.
   segmentsOf = ctx: node:
     if node == null then []
     else if node.type == "markdown" then [ { file = ctx.markdownHtml node.spec; } ]
     else if node.type == "nav" then navSegments ctx node
+    else if node.type == "text" then [ { str = escapeHtml node.value; } ]
+    else if node.type == "raw" then [ { str = node.value; } ]
     else if node.type == "stylesheet" then
-      [
-        {
-          str = "<link rel=\"stylesheet\" href=\"${escapeHtml (prefix ctx node.href)}\"${renderAttrs node.attrs}>";
-        }
-      ]
-    else if node.type == "script" then [ { str = "<script src=\"${escapeHtml (prefix ctx node.src)}\"${renderAttrs node.attrs}></script>"; } ]
-    else if node.type == "fragment" || node.type == "element" then
+      [ { str = "<link rel=\"stylesheet\" href=\"${escapeHtml (prefix ctx node.href)}\"${renderAttrs node.attrs}>"; } ]
+    else if node.type == "script" then
+      [ { str = "<script src=\"${escapeHtml (prefix ctx node.src)}\"${renderAttrs node.attrs}></script>"; } ]
+    else if node.type == "fragment" then lib.concatMap (segmentsOf ctx) node.children
+    else if node.type == "element" then
       let
-        open =
-          if node.type == "element"
-          then [ { str = "<${node.name}${renderAttrs node.attrs}>"; } ]
-          else [];
-        close =
-          if node.type == "element"
-          then [ { str = "</${node.name}>"; } ]
-          else [];
+        attrs = lib.mapAttrs
+          (name: value:
+            if builtins.isString value && builtins.elem name [ "href" "src" "action" "poster" ]
+            then prefix ctx value
+            else value)
+          node.attrs;
+        open = { str = "<${node.name}${renderAttrs attrs}>"; };
       in
-        open ++ lib.concatMap (segmentsOf ctx) node.children ++ close
-    else [ { str = renderStringNode node; } ];
+      if builtins.elem (lib.toLower node.name) voidElements then
+        if node.children == [] then [ open ]
+        else throw "nixstix.render: <${node.name}> cannot contain children"
+      else
+        [ open ] ++ lib.concatMap (segmentsOf ctx) node.children ++ [ { str = "</${node.name}>"; } ]
+    else throw "nixstix.render: unsupported node type ${node.type}";
 
   renderHead = ctx: page: ''
     <head>
@@ -96,7 +89,8 @@ rec {
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>${escapeHtml page.title}</title>
     ${lib.optionalString (page.description != null) "<meta name=\"description\" content=\"${escapeHtml page.description}\">"}
-    ${lib.concatStrings (map (s: s.str or (throw "nixstix.render: only strings belong in head")) (lib.concatMap (segmentsOf ctx) (page.meta ++ page.head)))}
+    ${lib.optionalString (ctx.canonical or null != null) "<link rel=\"canonical\" href=\"${escapeHtml ctx.canonical}\">"}
+    ${asString (lib.concatMap (segmentsOf ctx) (page.meta ++ page.head))}
     </head>
   '';
 
@@ -107,12 +101,9 @@ rec {
     ++ lib.concatMap (segmentsOf ctx) page.body
     ++ [ { str = "</body>\n</html>\n"; } ];
 
-  # String rendering, for pages that carry no markdown and no nav slot.
-  renderNode = renderStringNode;
-  renderPage = page:
-    lib.concatStrings (
-      map
-      (s: s.str or (throw "nixstix.renderPage needs pageSegments for a page with markdown or a nav slot"))
-      (pageSegments { markdownHtml = p: throw "markdown not available in renderPage"; nav = null; } page)
-    );
+  renderNode = node:
+    asString (segmentsOf (stringContext // {
+      nav = throw "nixstix.render: a nav node needs a page index";
+    }) node);
+  renderPage = page: asString (pageSegments stringContext page);
 }

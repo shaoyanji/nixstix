@@ -1,56 +1,47 @@
-{
-  dsl,
-  markdown,
-  readmePath,
-  stylesheetHref ? "/assets/site.css",
-}:
+{ dsl }:
 let
-  inherit (dsl) el page stylesheet text;
+  inherit (dsl) el page stylesheet;
+  layout = import ../layout.nix { inherit dsl; };
 in
 page {
   title = "Nixstix";
-  route = "index.html";
   navLabel = "Home";
   navOrder = 10;
-  description = "A thin Nix-first static site generator for HTML and README publishing.";
-  head = [
-    (stylesheet stylesheetHref)
-  ];
-  body = [
-    (el "div" { class = "page-shell"; } [
-      (el "header" { class = "site-header"; } [
-        (el "div" {} [
-          (el "div" { class = "site-title"; } [ (text "nixstix") ])
-          (el "p" { class = "lede"; } [
-            (text "A Nix-first static HTML generator with a small DSL, a pure renderer, and a builder that emits a deployable site directory.")
-          ])
+  description = "Generate a static site from Markdown and Nix. Preview it locally and publish the same HTML anywhere.";
+  head = [ (stylesheet "/assets/site.css") ];
+  body = layout.shell [
+    (el "section" { class = "hero"; } [
+      (el "div" { } [
+        (el "h1" { } [
+          "Static sites,"
+          (el "br" { } [])
+          "built with "
+          (el "em" { } "Nix.")
         ])
-        (dsl.nav { })
+        (el "p" { } "Write pages in Markdown, compose layouts in Nix, and build a directory of plain HTML you can host anywhere.")
+        (el "div" { class = "actions"; } [
+          (el "a" { href = "/guide/"; class = "button"; } "Get started →")
+          (el "a" { href = "/reference/"; } "Library reference")
+        ])
       ])
-      (el "main" {} [
-        (el "section" { class = "hero"; } [
-          (el "h1" {} [ (text "README to site, without leaving Nix.") ])
-          (el "p" {} [
-            (text "The default build keeps the README publishing flow intact while making room for authored pages and nested routes.")
-          ])
-        ])
-        (el "section" { class = "card-grid"; } [
-          (el "article" { class = "card"; } [
-            (el "h2" {} [ (text "DSL") ])
-            (el "p" {} [ (text "Pure Nix node constructors for pages, fragments, elements, assets, and markdown hooks.") ])
-          ])
-          (el "article" { class = "card"; } [
-            (el "h2" {} [ (text "Renderer") ])
-            (el "p" {} [ (text "AST to HTML string conversion is isolated from the site build logic.") ])
-          ])
-          (el "article" { class = "card"; } [
-            (el "h2" {} [ (text "Builder") ])
-            (el "p" {} [ (text "Routes, pages, and static assets are emitted into a GitHub Pages-friendly directory tree.") ])
-          ])
-        ])
-        (el "section" { class = "readme"; } [
-          (dsl.markdown (markdown.fromFile readmePath))
-        ])
+      (el "img" {
+        src = "/assets/press.webp";
+        alt = "An orange printing press turning code into a web page.";
+        width = 1280;
+        height = 853;
+      } [])
+    ])
+    (el "section" { class = "start"; } [
+      (el "div" { } [
+        (el "h2" { } "Quick start")
+        (el "p" { } "With Nix flakes enabled, create a two-page site and preview it locally.")
+      ])
+      (el "pre" { } [
+        (el "code" { } ''
+          nix flake new -t github:shaoyanji/nixstix my-site
+          cd my-site
+          nix run
+        '')
       ])
     ])
   ];

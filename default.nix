@@ -5,11 +5,8 @@ let
   content = import ./lib/content.nix { inherit (pkgs) lib; inherit dsl markdown; };
   site = import ./lib/site.nix { inherit pkgs; };
 
-  homePage = import ./src/pages/index.nix {
-    inherit dsl markdown;
-    readmePath = ./README.md;
-    stylesheetHref = "/assets/site.css";
-  };
+  homePage = import ./src/pages/index.nix { inherit dsl; };
+  reference = import ./src/readme.nix { inherit pkgs; standalone = false; };
 
   experimentPage = import ./src/pages/htmlexpv1-page.nix {
     inherit dsl;
@@ -19,6 +16,7 @@ let
   # Every markdown file under src/content is a page; nothing here names them.
   contentPages = content.pages {
     dir = ./src/content;
+    layout = (import ./src/layout.nix { inherit dsl; }).article;
     site = { title = "nixstix"; };
     head = [ (dsl.stylesheet "/assets/site.css") ];
   };
@@ -27,6 +25,7 @@ site.buildSite {
   name = "nixstix";
   pages = [
     homePage
+    reference
     experimentPage
   ] ++ contentPages;
   assets = [

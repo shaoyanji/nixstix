@@ -26,13 +26,14 @@ let
     then builtins.substring 1 (builtins.stringLength value - 2) value
     else value;
 
-  parseValue = raw:
+  parseValue = key: raw:
     let
       value = lib.trim raw;
     in
-    if value == "true" then true
+    if builtins.elem key [ "title" "description" "route" "navLabel" ] then unquote value
+    else if value == "true" then true
     else if value == "false" then false
-    else if builtins.match "[0-9]+" value != null then lib.toInt value
+    else if builtins.match "-?[0-9]+" value != null then lib.toIntBase10 value
     else unquote value;
 
   parseLines = lines:
@@ -51,13 +52,17 @@ let
           in
           if parsed == null
           then throw "nixstix.content: frontmatter line is not key: value — ${line}"
-          else {
+          else rec {
             name = lib.trim (builtins.head parsed);
-            value = parseValue (builtins.elemAt parsed 1);
+            value = parseValue name (builtins.elemAt parsed 1);
           })
         relevant;
     in
-    lib.listToAttrs entries;
+    lib.foldl' (meta: entry:
+      if entry.name == "" then throw "nixstix.content: empty frontmatter key"
+      else if meta ? ${entry.name} then throw "nixstix.content: duplicate key '${entry.name}'"
+      else meta // { ${entry.name} = entry.value; }
+    ) { } entries;
 
   # `---` opens a block only on the first line; an unclosed block is an error,
   # because swallowing it would publish the keys as prose.
@@ -128,12 +133,10 @@ let
   # heading, else its file name.
   headingOf = body:
     let
-      found = lib.findFirst
-        (line: builtins.match "#+[ \t]+(.+)" (lib.trim line) != null)
-        null
-        (lib.splitString "\n" body);
+      matchHeading = builtins.match " {0,3}#{1,6}[ \t]+(.+)";
+      found = lib.findFirst (line: matchHeading line != null) null (lib.splitString "\n" body);
     in
-    if found == null then null else builtins.head (builtins.match "#+[ \t]+(.+)" (lib.trim found));
+    if found == null then null else lib.trim (builtins.head (matchHeading found));
 
   deSlug = rel:
     let
@@ -144,6 +147,10 @@ let
   defaultLayout = { page, content, site }:
     let
       inherit (dsl) el nav text;
+      body = content.spec.text or "";
+      # Four spaces or a tab introduce a code block. Preserve indentation.
+      firstLine = lib.findFirst (line: lib.trim line != "") "" (lib.splitString "\n" body);
+      hasHeading = builtins.match " {0,3}#([ \t].*)?" (lib.removeSuffix "\r" firstLine) != null;
     in
     el "div" { class = "page-shell"; } [
       (el "header" { class = "site-header"; } [
@@ -152,7 +159,7 @@ let
       ])
       (el "main" { } [
         (el "article" { class = "content"; } [
-          (el "h1" { } [ (text page.title) ])
+          (lib.optional (!hasHeading) (el "h1" { } [ (text page.title) ]))
           content
         ])
       ])
@@ -167,10 +174,7 @@ let
   }:
     let
       doc = splitFrontmatter (builtins.readFile entry.path);
-      meta =
-        if doc.meta == null
-        then throw "nixstix.content: ${toString entry.path} opens frontmatter with --- and never closes it"
-        else doc.meta;
+      meta = builtins.addErrorContext "while reading ${entry.rel}" doc.meta;
       heading = headingOf doc.body;
       title =
         if meta ? title then meta.title
@@ -185,14 +189,16 @@ let
         showInNav = meta.showInNav or true;
       };
     in
-    dsl.page (page
-      // {
-        inherit head;
-        body = layout {
-          inherit page site;
-          content = dsl.markdown (markdown.fromText doc.body);
-        };
-      });
+    if meta == null then throw "nixstix.content: ${entry.rel} opens frontmatter with --- and never closes it"
+    else if !builtins.isBool page.showInNav then throw "nixstix.content: ${entry.rel}: showInNav must be true or false"
+    else if !builtins.isInt page.navOrder then throw "nixstix.content: ${entry.rel}: navOrder must be an integer"
+    else dsl.page (page // {
+      inherit head;
+      body = layout {
+        inherit page site;
+        content = dsl.markdown (markdown.fromText doc.body);
+      };
+    });
 in
 {
   inherit defaultLayout splitFrontmatter routeOf;
