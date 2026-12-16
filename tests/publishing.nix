@@ -38,6 +38,31 @@ in
 {
   publishing-links = site.checkLinks { inherit basePath; name = "publishing"; } published;
 
+  content-headings =
+    let
+      document = route: text: dsl.page {
+        inherit route;
+        title = "Example";
+        body = lib.content.defaultLayout {
+          page.title = "Example";
+          site = { };
+          content = dsl.markdown (markdown.fromText text);
+        };
+      };
+      output = site.buildSite {
+        pages = [
+          (document "/" "\n    # comment")
+          (document "/heading/" "\n   # Heading")
+        ];
+      };
+    in
+    pkgs.runCommand "nixstix-content-headings" { } ''
+      grep -Fq '<h1>Example</h1><pre><code># comment' ${output}/index.html
+      grep -Fq '<h1>Heading</h1>' ${output}/heading/index.html
+      test "$(grep -o '<h1>' ${output}/heading/index.html | wc -l)" -eq 1
+      touch "$out"
+    '';
+
   document-base = pkgs.runCommand "nixstix-document-base" { } ''
     mkdir -p site/guide site/assets
     touch site/assets/image.png

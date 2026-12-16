@@ -133,12 +133,10 @@ let
   # heading, else its file name.
   headingOf = body:
     let
-      found = lib.findFirst
-        (line: builtins.match "#+[ \t]+(.+)" (lib.trim line) != null)
-        null
-        (lib.splitString "\n" body);
+      matchHeading = builtins.match " {0,3}#{1,6}[ \t]+(.+)";
+      found = lib.findFirst (line: matchHeading line != null) null (lib.splitString "\n" body);
     in
-    if found == null then null else builtins.head (builtins.match "#+[ \t]+(.+)" (lib.trim found));
+    if found == null then null else lib.trim (builtins.head (matchHeading found));
 
   deSlug = rel:
     let
@@ -150,7 +148,9 @@ let
     let
       inherit (dsl) el nav text;
       body = content.spec.text or "";
-      hasHeading = builtins.match "#[ \t]+.+" (lib.trim body) != null;
+      # Four spaces or a tab introduce a code block. Preserve indentation.
+      firstLine = lib.findFirst (line: lib.trim line != "") "" (lib.splitString "\n" body);
+      hasHeading = builtins.match " {0,3}#([ \t].*)?" (lib.removeSuffix "\r" firstLine) != null;
     in
     el "div" { class = "page-shell"; } [
       (el "header" { class = "site-header"; } [
