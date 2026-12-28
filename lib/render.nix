@@ -55,33 +55,38 @@ rec {
     }];
 
   # Keep markdown as file segments until the builder assembles the page.
-  segmentsOf = ctx: node:
-    if node == null then []
-    else if node.type == "markdown" then [ { file = ctx.markdownHtml node.spec; } ]
-    else if node.type == "nav" then navSegments ctx node
-    else if node.type == "text" then [ { str = escapeHtml node.value; } ]
-    else if node.type == "raw" then [ { str = node.value; } ]
-    else if node.type == "stylesheet" then
-      [ { str = "<link rel=\"stylesheet\" href=\"${escapeHtml (prefix ctx node.href)}\"${renderAttrs node.attrs}>"; } ]
-    else if node.type == "script" then
-      [ { str = "<script src=\"${escapeHtml (prefix ctx node.src)}\"${renderAttrs node.attrs}></script>"; } ]
-    else if node.type == "fragment" then lib.concatMap (segmentsOf ctx) node.children
-    else if node.type == "element" then
-      let
-        attrs = lib.mapAttrs
-          (name: value:
-            if builtins.isString value && builtins.elem name [ "href" "src" "action" "poster" ]
-            then prefix ctx value
-            else value)
-          node.attrs;
-        open = { str = "<${node.name}${renderAttrs attrs}>"; };
-      in
-      if builtins.elem (lib.toLower node.name) voidElements then
-        if node.children == [] then [ open ]
-        else throw "nixstix.render: <${node.name}> cannot contain children"
-      else
-        [ open ] ++ lib.concatMap (segmentsOf ctx) node.children ++ [ { str = "</${node.name}>"; } ]
-    else throw "nixstix.render: unsupported node type ${node.type}";
+  segmentsOf =
+    let
+      handlers = {
+        markdown = ctx: node: [ { file = ctx.markdownHtml node.spec; } ];
+        nav = navSegments;
+        text = _: node: [ { str = escapeHtml node.value; } ];
+        raw = _: node: [ { str = node.value; } ];
+        stylesheet = ctx: node:
+          [ { str = "<link rel=\"stylesheet\" href=\"${escapeHtml (prefix ctx node.href)}\"${renderAttrs node.attrs}>"; } ];
+        script = ctx: node:
+          [ { str = "<script src=\"${escapeHtml (prefix ctx node.src)}\"${renderAttrs node.attrs}></script>"; } ];
+        fragment = ctx: node: lib.concatMap (segmentsOf ctx) node.children;
+        element = ctx: node:
+          let
+            attrs = lib.mapAttrs
+              (name: value:
+                if builtins.isString value && builtins.elem name [ "href" "src" "action" "poster" ]
+                then prefix ctx value
+                else value)
+              node.attrs;
+            open = { str = "<${node.name}${renderAttrs attrs}>"; };
+          in
+          if builtins.elem (lib.toLower node.name) voidElements then
+            if node.children == [] then [ open ]
+            else throw "nixstix.render: <${node.name}> cannot contain children"
+          else
+            [ open ] ++ lib.concatMap (segmentsOf ctx) node.children ++ [ { str = "</${node.name}>"; } ];
+      };
+    in
+    ctx: node:
+      if node == null then []
+      else handlers.${node.type} or (throw "nixstix.render: unsupported node type ${node.type}") ctx node;
 
   renderHead = ctx: page: ''
     <head>

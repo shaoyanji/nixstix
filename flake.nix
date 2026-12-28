@@ -175,6 +175,7 @@
               }));
               assert lib.render.escapeHtml "<a href=\"x\">&'" == "&lt;a href=&quot;x&quot;&gt;&amp;&#39;";
               assert lib.render.renderAttrs { disabled = true; hidden = false; title = "a&b"; } == " disabled title=\"a&amp;b\"";
+              assert !(builtins.tryEval (lib.render.renderNode { type = "bogus"; })).success;
               pkgs.runCommand "nixstix-render-escape" { } ''
                 echo "escaping and attribute rendering hold" > $out
               '';
