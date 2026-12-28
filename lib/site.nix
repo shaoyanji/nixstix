@@ -68,17 +68,19 @@ let
     then "cat ${segment.file}"
     else "printf '%s' ${lib.escapeShellArg segment.str}";
 
-  writePageCommand = { basePath, entries, canonical }: page:
+  pageSegmentsWith = { markdownHtml, basePath, entries, canonical }: page:
+    render.pageSegments {
+      inherit markdownHtml basePath;
+      canonical = canonical page;
+      nav = {
+        inherit entries;
+        currentHref = hrefOf page.route;
+      };
+    } page;
+
+  writePageCommand = { markdownHtml, basePath, entries, canonical }: page:
     let
-      segments = render.pageSegments {
-        markdownHtml = markdown.toHtmlAt basePath;
-        inherit basePath;
-        canonical = canonical page;
-        nav = {
-          inherit entries;
-          currentHref = hrefOf page.route;
-        };
-      } page;
+      segments = pageSegmentsWith { inherit markdownHtml basePath entries canonical; } page;
     in
     ''
       target="$out/"${lib.escapeShellArg (normalizeRoute page.route)}
@@ -128,11 +130,20 @@ in
       paths = map (page: normalizeRoute page.route) pages
         ++ lib.optionals (origin != null) [ "sitemap.xml" "robots.txt" ];
       duplicates = lib.attrNames (lib.filterAttrs (_: group: builtins.length group > 1) (lib.groupBy lib.id paths));
-      writePage = writePageCommand {
-        inherit canonical;
-        entries = navOf pages;
+      entries = navOf pages;
+      segmentArgs = markdownHtml: {
+        inherit canonical entries markdownHtml;
         basePath = base;
       };
+      # Pass 1 renders with a collecting markdownHtml to find every markdown
+      # source; pass 2 points each source at its file in one shared derivation.
+      markdownSpecs = (
+        lib.concatMap
+          (page: lib.concatMap (segment: lib.optional (segment ? file) segment.file)
+            (pageSegmentsWith (segmentArgs lib.id) page))
+          pages);
+      markdownBatch = markdown.toHtmlBatchAt base markdownSpecs;
+      writePage = writePageCommand (segmentArgs (spec: "${markdownBatch}/${markdown.keyOf spec}.html"));
     in
     assert builtins.seq base true;
     if origin != null && builtins.match "https?://[a-zA-Z0-9.-]+(:[0-9]+)?" origin == null
