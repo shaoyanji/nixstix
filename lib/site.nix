@@ -29,48 +29,64 @@ let
     else "/" + outputPath (lib.removePrefix "/" path);
 
   hrefOf = route:
-    let
-      normalized = normalizeRoute route;
-      pretty =
-        if normalized == "index.html" then ""
-        else if lib.hasSuffix "/index.html" normalized then lib.removeSuffix "index.html" normalized
-        else normalized;
-    in
-    "/" + lib.concatMapStringsSep "/" lib.escapeURL (lib.splitString "/" pretty);
+    lib.pipe route [
+      normalizeRoute
+      (path:
+        if path == "index.html" then ""
+        else if lib.hasSuffix "/index.html" path then lib.removeSuffix "index.html" path
+        else path)
+      (lib.splitString "/")
+      (lib.concatMapStringsSep "/" lib.escapeURL)
+      (path: "/" + path)
+    ];
 
   navOf = pages:
-    lib.sort (a: b: a.order < b.order) (
-      map
-      (p: {
+    lib.pipe pages [
+      (lib.filter (p: p.showInNav))
+      (map (p: {
         href = hrefOf p.route;
         label = p.navLabel;
         order = p.navOrder;
-      })
-      (lib.filter (p: p.showInNav) pages)
-    );
+      }))
+      (lib.sort (a: b: a.order < b.order))
+    ];
+
+  # Adjacent string segments are joined so each run costs one printf; a file
+  # segment ends the current run.
+  mergeSegments = lib.foldl'
+    (acc: segment:
+      let
+        last = if acc == [] then null else lib.last acc;
+      in
+      if segment ? str && last != null && last ? str
+      then lib.init acc ++ [ { str = last.str + segment.str; } ]
+      else acc ++ [ segment ])
+    [];
 
   writeSegment = segment:
     if segment ? file
     then "cat ${segment.file}"
     else "printf '%s' ${lib.escapeShellArg segment.str}";
 
-  writePageCommand = { basePath, entries, canonical }: page:
+  pageSegmentsWith = { markdownHtml, basePath, entries, canonical }: page:
+    render.pageSegments {
+      inherit markdownHtml basePath;
+      canonical = canonical page;
+      nav = {
+        inherit entries;
+        currentHref = hrefOf page.route;
+      };
+    } page;
+
+  writePageCommand = { markdownHtml, basePath, entries, canonical }: page:
     let
-      segments = render.pageSegments {
-        markdownHtml = markdown.toHtmlAt basePath;
-        inherit basePath;
-        canonical = canonical page;
-        nav = {
-          inherit entries;
-          currentHref = hrefOf page.route;
-        };
-      } page;
+      segments = pageSegmentsWith { inherit markdownHtml basePath entries canonical; } page;
     in
     ''
       target="$out/"${lib.escapeShellArg (normalizeRoute page.route)}
       mkdir -p "$(dirname "$target")"
       {
-        ${lib.concatMapStringsSep "\n" writeSegment segments}
+        ${lib.concatMapStringsSep "\n" writeSegment (mergeSegments segments)}
       } > "$target"
     '';
 
@@ -114,11 +130,20 @@ in
       paths = map (page: normalizeRoute page.route) pages
         ++ lib.optionals (origin != null) [ "sitemap.xml" "robots.txt" ];
       duplicates = lib.attrNames (lib.filterAttrs (_: group: builtins.length group > 1) (lib.groupBy lib.id paths));
-      writePage = writePageCommand {
-        inherit canonical;
-        entries = navOf pages;
+      entries = navOf pages;
+      segmentArgs = markdownHtml: {
+        inherit canonical entries markdownHtml;
         basePath = base;
       };
+      # Pass 1 renders with a collecting markdownHtml to find every markdown
+      # source; pass 2 points each source at its file in one shared derivation.
+      markdownSpecs = (
+        lib.concatMap
+          (page: lib.concatMap (segment: lib.optional (segment ? file) segment.file)
+            (pageSegmentsWith (segmentArgs lib.id) page))
+          pages);
+      markdownBatch = markdown.toHtmlBatchAt base markdownSpecs;
+      writePage = writePageCommand (segmentArgs (spec: "${markdownBatch}/${markdown.keyOf spec}.html"));
     in
     assert builtins.seq base true;
     if origin != null && builtins.match "https?://[a-zA-Z0-9.-]+(:[0-9]+)?" origin == null

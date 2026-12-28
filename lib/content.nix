@@ -146,20 +146,21 @@ let
 
   defaultLayout = { page, content, site }:
     let
-      inherit (dsl) el nav text;
+      inherit (dsl) nav text;
+      inherit (dsl.tags) div header main article h1;
       body = content.spec.text or "";
       # Four spaces or a tab introduce a code block. Preserve indentation.
       firstLine = lib.findFirst (line: lib.trim line != "") "" (lib.splitString "\n" body);
       hasHeading = builtins.match " {0,3}#([ \t].*)?" (lib.removeSuffix "\r" firstLine) != null;
     in
-    el "div" { class = "page-shell"; } [
-      (el "header" { class = "site-header"; } [
-        (el "div" { class = "site-title"; } [ (text (site.title or page.title)) ])
+    div { class = "page-shell"; } [
+      (header { class = "site-header"; } [
+        (div { class = "site-title"; } [ (text (site.title or page.title)) ])
         (nav { })
       ])
-      (el "main" { } [
-        (el "article" { class = "content"; } [
-          (lib.optional (!hasHeading) (el "h1" { } [ (text page.title) ]))
+      (main [
+        (article { class = "content"; } [
+          (lib.optional (!hasHeading) (h1 [ (text page.title) ]))
           content
         ])
       ])
@@ -212,10 +213,9 @@ in
     head ? [ ],
     defaultNavOrder ? 100,
   }:
-    map
-      (entry: pageOf {
-        inherit site layout head defaultNavOrder;
-        entry = entry;
-      })
-      (markdownFiles dir "");
+    lib.pipe (markdownFiles dir "") [
+      (map (entry: pageOf {
+        inherit site layout head defaultNavOrder entry;
+      }))
+    ];
 }

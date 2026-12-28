@@ -1,6 +1,7 @@
 { dsl }:
 let
-  inherit (dsl) el page stylesheet;
+  inherit (dsl) page stylesheet;
+  inherit (dsl.tags) a br code div em h1 h2 img p pre section;
   layout = import ../layout.nix { inherit dsl; };
 in
 page {
@@ -10,34 +11,34 @@ page {
   description = "Generate a static site from Markdown and Nix. Preview it locally and publish the same HTML anywhere.";
   head = [ (stylesheet "/assets/site.css") ];
   body = layout.shell [
-    (el "section" { class = "hero"; } [
-      (el "div" { } [
-        (el "h1" { } [
+    (section { class = "hero"; } [
+      (div [
+        (h1 [
           "Static sites,"
-          (el "br" { } [])
+          br
           "built with "
-          (el "em" { } "Nix.")
+          (em "Nix.")
         ])
-        (el "p" { } "Write pages in Markdown, compose layouts in Nix, and build a directory of plain HTML you can host anywhere.")
-        (el "div" { class = "actions"; } [
-          (el "a" { href = "/guide/"; class = "button"; } "Get started →")
-          (el "a" { href = "/reference/"; } "Library reference")
+        (p "Write pages in Markdown, compose layouts in Nix, and build a directory of plain HTML you can host anywhere.")
+        (div { class = "actions"; } [
+          (a { href = "/guide/"; class = "button"; } "Get started →")
+          (a { href = "/reference/"; } "Library reference")
         ])
       ])
-      (el "img" {
+      (img {
         src = "/assets/press.webp";
         alt = "An orange printing press turning code into a web page.";
         width = 1280;
         height = 853;
-      } [])
+      })
     ])
-    (el "section" { class = "start"; } [
-      (el "div" { } [
-        (el "h2" { } "Quick start")
-        (el "p" { } "With Nix flakes enabled, create a two-page site and preview it locally.")
+    (section { class = "start"; } [
+      (div [
+        (h2 "Quick start")
+        (p "With Nix flakes enabled, create a two-page site and preview it locally.")
       ])
-      (el "pre" { } [
-        (el "code" { } ''
+      (pre [
+        (code ''
           nix flake new -t github:shaoyanji/nixstix my-site
           cd my-site
           nix run

@@ -66,7 +66,7 @@ in
   document-base = pkgs.runCommand "nixstix-document-base" { } ''
     mkdir -p site/guide site/assets
     touch site/assets/image.png
-    echo '<base href="../assets/"><base href="/ignored/"><img src="image.png">' > site/guide/index.html
+    echo '<base href="../assets/"><base href="/ignored/"><img src=image.png>' > site/guide/index.html
     ${pkgs.python3}/bin/python3 ${../lib/check-links.py} site /manual
     mv site/{assets,guide}/image.png
     if ${pkgs.python3}/bin/python3 ${../lib/check-links.py} site /manual 2> errors; then
@@ -78,13 +78,13 @@ in
 
   publishing = pkgs.runCommand "nixstix-publishing" { } ''
     cd ${published}
-    grep -Fq 'href="/docs/manual/site.css"' index.html
+    grep -Fq 'href=/docs/manual/site.css' index.html
     grep -Fq 'href="/docs/manual/guide/?q=1#main"' index.html
     grep -Fq 'href="/docs/manual/guide/"' index.html
     grep -Fq 'href="//example.org/"' index.html
     grep -Fq 'src="/docs/manual/press.webp"' index.html
-    grep -Fq 'href="/docs/manual/space%20here/"' index.html
-    grep -Fq '<link rel="canonical" href="https://example.org/docs/manual/guide/">' guide/index.html
+    grep -Fq 'href=/docs/manual/space%20here/' index.html
+    grep -Fq '<link rel=canonical href="https://example.org/docs/manual/guide/">' guide/index.html
     grep -Fq '<loc>https://example.org/docs/manual/guide/</loc>' sitemap.xml
     grep -Fxq 'Sitemap: https://example.org/docs/manual/sitemap.xml' robots.txt
     touch "$out"

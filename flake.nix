@@ -52,7 +52,7 @@
               test -f ${defaultSite}/index.html
               test -f ${defaultSite}/experiments/htmlexpv1/index.html
               grep -q "<title>Nixstix</title>" ${defaultSite}/index.html
-              grep -q 'href="/guide/"' ${defaultSite}/index.html
+              grep -q 'href=/guide/>' ${defaultSite}/index.html
               grep -q '<h1>The Nix DSL</h1>' ${defaultSite}/experiments/htmlexpv1/index.html
               grep -q '<h1>nixstix</h1>' ${defaultSite}/reference/index.html
               touch $out
@@ -70,8 +70,8 @@
             # The nav is derived from the pages: order, labels and the current
             # page's marker all come from the index, not from the page text.
             default-nav = pkgs.runCommand "nixstix-default-nav" { } ''
-              grep -Fq '<nav aria-label="Primary"><a href="/" aria-current="page">Home</a><a href="/guide/">Guide</a><a href="/guide/content-directory/">Markdown</a><a href="/experiments/htmlexpv1/">Nix DSL</a><a href="/reference/">Reference</a><a href="/overview/">Publishing</a></nav>' ${defaultSite}/index.html
-              grep -Fq '<a href="/overview/" aria-current="page">Publishing</a>' ${defaultSite}/overview/index.html
+              grep -Fq '<nav aria-label=Primary><a href=/ aria-current=page>Home</a><a href=/guide/>Guide</a><a href=/guide/content-directory/>Markdown</a><a href=/experiments/htmlexpv1/>Nix DSL</a><a href=/reference/>Reference</a><a href=/overview/>Publishing</a></nav>' ${defaultSite}/index.html
+              grep -Fq '<a href=/overview/ aria-current=page>Publishing</a>' ${defaultSite}/overview/index.html
               touch $out
             '';
             # The content step: path -> route, frontmatter -> page facts, and the
@@ -112,7 +112,7 @@
                   exit 1
                 }
                 # The viewport tag is what makes a narrow width narrow at all.
-                grep -q 'name="viewport"' "$f" || {
+                grep -q 'name=viewport' "$f" || {
                   echo "no viewport meta in $page" >&2
                   exit 1
                 }
@@ -151,16 +151,48 @@
               pkgs.runCommand "nixstix-content-pure" { } ''
                 echo "content routing and frontmatter hold" > $out
               '';
+            # Generated tag constructors equal their `el` spellings.
+            dsl-tags =
+              let
+                t = dsl.tags;
+              in
+              assert t.ul [ (t.li "a") ] == dsl.el "ul" {} [ (dsl.el "li" {} "a") ];
+              assert t.p "x" == dsl.el "p" {} "x";
+              assert t.a { href = "/x"; } "y" == dsl.el "a" { href = "/x"; } "y";
+              assert t.div null [ "z" ] == dsl.el "div" {} [ "z" ];
+              assert lib.render.renderNode (t.img { src = "/x.png"; }) == "<img src=/x.png>";
+              assert lib.render.renderNode t.br == "<br>";
+              pkgs.runCommand "nixstix-dsl-tags" { } ''
+                echo "generated tags match el" > $out
+              '';
             # Attribute and text escaping, on the pure renderer.
             render-escape =
               assert lib.render.renderNode (dsl.el "br" {} []) == "<br>";
-              assert pkgs.lib.hasInfix ''href="/style.css"'' (lib.render.renderPage (dsl.page {
+              assert pkgs.lib.hasInfix ''href=/style.css'' (lib.render.renderPage (dsl.page {
                 title = "Style";
                 head = [ (dsl.stylesheet "/style.css") ];
                 body = [];
               }));
               assert lib.render.escapeHtml "<a href=\"x\">&'" == "&lt;a href=&quot;x&quot;&gt;&amp;&#39;";
               assert lib.render.renderAttrs { disabled = true; hidden = false; title = "a&b"; } == " disabled title=\"a&amp;b\"";
+              assert !(builtins.tryEval (lib.render.renderNode { type = "bogus"; })).success;
+              # Attribute quoting: bare when HTML5 allows it, quoted otherwise.
+              assert lib.render.renderAttrs { class = "box"; } == " class=box";
+              assert lib.render.renderAttrs { title = "a b"; } == " title=\"a b\"";
+              assert lib.render.renderAttrs { title = ""; } == " title=\"\"";
+              assert lib.render.renderAttrs { href = "/x/"; } == " href=/x/";
+              assert lib.render.renderNode (dsl.el "link" { href = "/x/"; } []) == "<link href=\"/x/\">";
+              # Optional end tags: only where HTML5 implies them.
+              assert lib.render.renderNode (dsl.tags.ul [ (dsl.tags.li "a") (dsl.tags.li "b") ])
+                == "<ul><li>a<li>b</ul>";
+              assert lib.render.renderNode (dsl.tags.div [ (dsl.tags.p "a") (dsl.tags.ul [ (dsl.tags.li "b") ]) ])
+                == "<div><p>a<ul><li>b</ul></div>";
+              assert lib.render.renderNode (dsl.tags.p "a") == "<p>a</p>";
+              assert lib.render.renderNode (dsl.tags.a [ (dsl.tags.p "a") ]) == "<a><p>a</p></a>";
+              assert lib.render.renderNode (dsl.tags.div [ (dsl.tags.p "a") (dsl.tags.span "b") ])
+                == "<div><p>a</p><span>b</span></div>";
+              assert (let html = lib.render.renderPage (dsl.page { title = "T"; body = [ "x" ]; });
+                in html == "<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content=\"width=device-width, initial-scale=1\"><title>T</title><body>x");
               pkgs.runCommand "nixstix-render-escape" { } ''
                 echo "escaping and attribute rendering hold" > $out
               '';
