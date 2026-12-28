@@ -1,10 +1,12 @@
 { lib }:
 let
-  escapeHtml = value:
-    lib.replaceStrings
-    [ "&" "<" ">" "\"" "'" ]
-    [ "&amp;" "&lt;" "&gt;" "&quot;" "&#39;" ]
-    (builtins.toString value);
+  compose = f: g: x: f (g x);
+
+  escapeHtml = compose
+    (lib.replaceStrings
+      [ "&" "<" ">" "\"" "'" ]
+      [ "&amp;" "&lt;" "&gt;" "&quot;" "&#39;" ])
+    builtins.toString;
 
   renderAttrs = attrs:
     lib.concatStrings (

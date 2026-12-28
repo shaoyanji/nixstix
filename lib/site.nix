@@ -29,14 +29,16 @@ let
     else "/" + outputPath (lib.removePrefix "/" path);
 
   hrefOf = route:
-    let
-      normalized = normalizeRoute route;
-      pretty =
-        if normalized == "index.html" then ""
-        else if lib.hasSuffix "/index.html" normalized then lib.removeSuffix "index.html" normalized
-        else normalized;
-    in
-    "/" + lib.concatMapStringsSep "/" lib.escapeURL (lib.splitString "/" pretty);
+    lib.pipe route [
+      normalizeRoute
+      (path:
+        if path == "index.html" then ""
+        else if lib.hasSuffix "/index.html" path then lib.removeSuffix "index.html" path
+        else path)
+      (lib.splitString "/")
+      (lib.concatMapStringsSep "/" lib.escapeURL)
+      (path: "/" + path)
+    ];
 
   navOf = pages:
     lib.pipe pages [
