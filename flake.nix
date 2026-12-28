@@ -151,6 +151,20 @@
               pkgs.runCommand "nixstix-content-pure" { } ''
                 echo "content routing and frontmatter hold" > $out
               '';
+            # Generated tag constructors equal their `el` spellings.
+            dsl-tags =
+              let
+                t = dsl.tags;
+              in
+              assert t.ul [ (t.li "a") ] == dsl.el "ul" {} [ (dsl.el "li" {} "a") ];
+              assert t.p "x" == dsl.el "p" {} "x";
+              assert t.a { href = "/x"; } "y" == dsl.el "a" { href = "/x"; } "y";
+              assert t.div null [ "z" ] == dsl.el "div" {} [ "z" ];
+              assert lib.render.renderNode (t.img { src = "/x.png"; }) == "<img src=\"/x.png\">";
+              assert lib.render.renderNode t.br == "<br>";
+              pkgs.runCommand "nixstix-dsl-tags" { } ''
+                echo "generated tags match el" > $out
+              '';
             # Attribute and text escaping, on the pure renderer.
             render-escape =
               assert lib.render.renderNode (dsl.el "br" {} []) == "<br>";
