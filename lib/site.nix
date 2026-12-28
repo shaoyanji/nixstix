@@ -39,15 +39,15 @@ let
     "/" + lib.concatMapStringsSep "/" lib.escapeURL (lib.splitString "/" pretty);
 
   navOf = pages:
-    lib.sort (a: b: a.order < b.order) (
-      map
-      (p: {
+    lib.pipe pages [
+      (lib.filter (p: p.showInNav))
+      (map (p: {
         href = hrefOf p.route;
         label = p.navLabel;
         order = p.navOrder;
-      })
-      (lib.filter (p: p.showInNav) pages)
-    );
+      }))
+      (lib.sort (a: b: a.order < b.order))
+    ];
 
   writeSegment = segment:
     if segment ? file

@@ -1,5 +1,6 @@
 { pkgs ? import <nixpkgs> {} }:
 let
+  inherit (pkgs) lib;
   dsl = import ./lib/dsl.nix { inherit (pkgs) lib; };
   markdown = import ./lib/markdown.nix { inherit pkgs; };
   content = import ./lib/content.nix { inherit (pkgs) lib; inherit dsl markdown; };
@@ -14,20 +15,23 @@ let
   };
 
   # Every markdown file under src/content is a page; nothing here names them.
-  contentPages = content.pages {
+  pages = lib.pipe {
     dir = ./src/content;
     layout = (import ./src/layout.nix { inherit dsl; }).article;
     site = { title = "nixstix"; };
     head = [ (dsl.stylesheet "/assets/site.css") ];
-  };
+  } [
+    content.pages
+    (contentPages: [
+      homePage
+      reference
+      experimentPage
+    ] ++ contentPages)
+  ];
 in
 site.buildSite {
   name = "nixstix";
-  pages = [
-    homePage
-    reference
-    experimentPage
-  ] ++ contentPages;
+  inherit pages;
   assets = [
     ./assets
   ];

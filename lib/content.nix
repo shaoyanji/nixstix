@@ -213,10 +213,9 @@ in
     head ? [ ],
     defaultNavOrder ? 100,
   }:
-    map
-      (entry: pageOf {
-        inherit site layout head defaultNavOrder;
-        entry = entry;
-      })
-      (markdownFiles dir "");
+    lib.pipe (markdownFiles dir "") [
+      (map (entry: pageOf {
+        inherit site layout head defaultNavOrder entry;
+      }))
+    ];
 }
