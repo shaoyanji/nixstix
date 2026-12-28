@@ -51,6 +51,18 @@ let
       (lib.sort (a: b: a.order < b.order))
     ];
 
+  # Adjacent string segments are joined so each run costs one printf; a file
+  # segment ends the current run.
+  mergeSegments = lib.foldl'
+    (acc: segment:
+      let
+        last = if acc == [] then null else lib.last acc;
+      in
+      if segment ? str && last != null && last ? str
+      then lib.init acc ++ [ { str = last.str + segment.str; } ]
+      else acc ++ [ segment ])
+    [];
+
   writeSegment = segment:
     if segment ? file
     then "cat ${segment.file}"
@@ -72,7 +84,7 @@ let
       target="$out/"${lib.escapeShellArg (normalizeRoute page.route)}
       mkdir -p "$(dirname "$target")"
       {
-        ${lib.concatMapStringsSep "\n" writeSegment segments}
+        ${lib.concatMapStringsSep "\n" writeSegment (mergeSegments segments)}
       } > "$target"
     '';
 
